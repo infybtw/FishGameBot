@@ -1,5 +1,6 @@
 import type { Api } from "grammy";
 import type { Repo, TimeEventAnnouncement } from "../../db/index.ts";
+import { permanentDeliveryError } from "../../lib/telegram.ts";
 import { log } from "../../logger.ts";
 import { eventStartMessage } from "./messages.ts";
 import { getActiveTimeEvent, isTimeEventOccurrence, type ActiveTimeEvent } from "./time-events.ts";
@@ -33,6 +34,11 @@ export async function announceActiveTimeEvent(repo: Repo, api: Api, timeZone: st
     try {
       await api.sendMessage(chatId, eventStartMessage(active, timeZone));
     } catch (err) {
+      const reason = permanentDeliveryError(err);
+      if (reason !== null) {
+        log.info({ chatId, eventId: active.event.id, reason }, "Time event announcement skipped: chat is unreachable");
+        continue;
+      }
       log.error({ err, chatId, eventId: active.event.id }, "Failed to announce time event");
       continue;
     }

@@ -1,6 +1,7 @@
 import type { Api } from "grammy";
 import type { FishingNetRow, Repo } from "../../db/index.ts";
 import { escapeHtml } from "../../lib/format.ts";
+import { permanentDeliveryError } from "../../lib/telegram.ts";
 import { log } from "../../logger.ts";
 import { NET_READY_POLL_INTERVAL_MS } from "./net.ts";
 
@@ -10,8 +11,9 @@ export function readyMessage(row: FishingNetRow): string {
 
 /**
  * One serialized pass over the nets that became ready without a recorded
- * notification. Delivery is confirmed before the row is marked; a failed send
- * stays eligible so the next pass retries. Collection never depends on this.
+ * notification. Delivery is confirmed before the row is marked; transient
+ * failures stay eligible for the next pass, while chats that can never receive
+ * the message are recorded without retrying. Collection never depends on this.
  */
 export async function notifyReadyFishingNets(repo: Repo, api: Api): Promise<void> {
   const rows = await repo.listReadyUnnotifiedFishingNets(Date.now() / 1000);
@@ -19,6 +21,14 @@ export async function notifyReadyFishingNets(repo: Repo, api: Api): Promise<void
     try {
       await api.sendMessage(row.chatId, readyMessage(row));
     } catch (err) {
+      const reason = permanentDeliveryError(err);
+      if (reason !== null) {
+        // The chat is gone or the bot can no longer write to it. Retrying every
+        // minute would only flood the logs, so record the notification as sent.
+        await repo.markFishingNetReadyNotified(row.userId, row.chatId, Date.now() / 1000);
+        log.info({ userId: row.userId, chatId: row.chatId, reason }, "Fishing net notification skipped: chat is unreachable");
+        continue;
+      }
       log.error({ err, userId: row.userId, chatId: row.chatId }, "Failed to send fishing net readiness notification");
       continue;
     }

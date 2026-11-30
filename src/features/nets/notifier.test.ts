@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
-import type { Api } from "grammy";
+import { GrammyError, type Api } from "grammy";
 import type { FishingNetRow, Repo } from "../../db/index.ts";
 import { NET_DURATION_SECONDS } from "./net.ts";
 import { notifyReadyFishingNets } from "./notifier.ts";
@@ -24,11 +24,16 @@ function createRepo(rows: FishingNetRow[]): { repo: Repo; marks: string[] } {
   return { repo, marks };
 }
 
-function createApi(failingChatIds: ReadonlySet<number> = new Set()): { api: Api; sends: Send[] } {
+function createApi(
+  failingChatIds: ReadonlySet<number> = new Set(),
+  permanentErrors: ReadonlyMap<number, Error> = new Map(),
+): { api: Api; sends: Send[] } {
   const sends: Send[] = [];
   const api = {
     async sendMessage(chatId: number, text: string) {
       sends.push({ chatId, text });
+      const permanentError = permanentErrors.get(chatId);
+      if (permanentError !== undefined) throw permanentError;
       if (failingChatIds.has(chatId)) throw new Error("Telegram is down");
       return true;
     },
@@ -94,6 +99,28 @@ describe("notifyReadyFishingNets", () => {
     expect(working.sends).toHaveLength(1);
     expect(marks).toEqual(["2:-200"]);
     expect(rows[0]!.readyNotifiedAt).not.toBeNull();
+  });
+
+  test("an unreachable chat is marked once instead of retried every pass", async () => {
+    const rows = [net(2, -200, "Готова", NOW - NET_DURATION_SECONDS)];
+    const { repo, marks } = createRepo(rows);
+    const chatNotFound = new GrammyError(
+      "Call to 'sendMessage' failed!",
+      { ok: false, error_code: 400, description: "Bad Request: chat not found" },
+      "sendMessage",
+      {},
+    );
+    const failing = createApi(new Set(), new Map([[-200, chatNotFound]]));
+
+    await notifyReadyFishingNets(repo, failing.api);
+
+    expect(failing.sends).toHaveLength(1);
+    expect(marks).toEqual(["2:-200"]);
+    expect(rows[0]!.readyNotifiedAt).not.toBeNull();
+
+    const retry = createApi();
+    await notifyReadyFishingNets(repo, retry.api);
+    expect(retry.sends).toHaveLength(0);
   });
 
   test("does nothing when no net is due", async () => {
