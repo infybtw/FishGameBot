@@ -414,7 +414,7 @@ function toTradeRow(row: Record<string, unknown>): TradeRow {
 
 export type Repo = {
   ensureFisher(userId: number, chatId: number, firstName: string): Promise<void>;
-  recordCatch(catch_: CatchInsert): Promise<void>;
+  recordCatch(catch_: CatchInsert): Promise<number>;
   deleteLastCatch(userId: number, chatId: number): Promise<DeletedCatch | null>;
   getCatchTime(userId: number, chatId: number, defaultDelaySeconds: number): Promise<CooldownEntry | null>;
   upsertCatchTime(userId: number, chatId: number, unixSeconds: number, delaySeconds: number): Promise<void>;
@@ -497,12 +497,14 @@ export function createRepo(sql: SQL): Repo {
         VALUES (${userId}, ${chatId}, ${firstName}, 0)
         ON CONFLICT DO NOTHING`;
     },
-    async recordCatch(catch_): Promise<void> {
-      await sql`INSERT INTO caught_fishes
+    async recordCatch(catch_): Promise<number> {
+      const rows = (await sql`INSERT INTO caught_fishes
         (username, user_id, fish_name, fish_weight, fish_size, fish_rarity, fish_rarity_point, fish_price, chat_id, inventory_state, fish_modifier_id, fish_modifier_name, fish_modifier_rarity)
         VALUES (${catch_.username}, ${catch_.userId}, ${catch_.fishName}, ${catch_.weightG}, ${catch_.sizeCm},
         ${catch_.rarity}, ${catch_.point}, ${catch_.price}, ${catch_.chatId}, 'available',
-        ${catch_.fishModifierId}, ${catch_.fishModifierName}, ${catch_.fishModifierRarity})`;
+        ${catch_.fishModifierId}, ${catch_.fishModifierName}, ${catch_.fishModifierRarity})
+        RETURNING id`) as Array<Record<string, unknown>>;
+      return asNumber(rows[0]!.id);
     },
     async deleteLastCatch(userId, chatId): Promise<DeletedCatch | null> {
       return sql.begin(async (tx) => {

@@ -45,6 +45,7 @@ import {
   topFishersText,
 } from "./messages.ts";
 import { createTopCard } from "./top-card.ts";
+import { registerCatchWidgetQueries, sendCatchWidget } from "./widget.ts";
 import { isFishingEnded } from "./schedule.ts";
 import {
   eventCooldownSeconds,
@@ -114,12 +115,13 @@ export function registerGroupCommands(
   renderTopCard: (rows: Awaited<ReturnType<Repo["getTopFishers"]>>) => Promise<Uint8Array> = createTopCard,
 ): void {
   bot.command("fish", async (ctx) => {
-    if (!isGroup(ctx) || ctx.from === undefined) {
-      logIgnored(ctx, "not a group chat or sender unknown");
+    if (ctx.from === undefined || ctx.chat === undefined || (!isGroup(ctx) && ctx.chat.type !== "private")) {
+      logIgnored(ctx, "not a group or private chat, or sender unknown");
       return;
     }
     const userId = ctx.from.id;
     const chatId = ctx.chat.id;
+    const isPrivateChat = ctx.chat.type === "private";
     const firstName = ctx.from.first_name;
 
     const fishingEndDate = await repo.getFishingEndDate();
@@ -208,7 +210,7 @@ export function registerGroupCommands(
       fish = { ...fish, price: round2(fish.price * collectionBuffs.priceMultiplier * reforgePriceMultiplier) };
     }
 
-    await repo.recordCatch({
+    const fishId = await repo.recordCatch({
       username: firstName,
       userId,
       chatId,
@@ -226,6 +228,7 @@ export function registerGroupCommands(
       {
         userId,
         chatId,
+        fishId,
         fish: fish.name,
         rarity: fish.rarity,
         point: fish.point,
@@ -241,13 +244,22 @@ export function registerGroupCommands(
       "Fish caught",
     );
     const curse = rollCurse(cfg.curseDropChance);
-    if (curse === null) {
-      await ctx.reply(catchCard(fish, activeEvent === null ? null : activeEvent.event));
-      return;
+    const curseText =
+      curse === null ? null : await applyCurse(curse, repo, cfg, userId, chatId, cooldown.startedAt, cooldownDelaySeconds);
+    if (curse !== null) log.info({ userId, chatId, curse: curse.kind }, "Curse applied");
+
+    const event = activeEvent === null ? null : activeEvent.event;
+    if (isPrivateChat) {
+      try {
+        await sendCatchWidget(ctx.api, chatId, fish, fishId, userId, { activeEvent: event, extraText: curseText });
+        return;
+      } catch (err) {
+        // Older clients or a widget rollout issue must not lose the catch.
+        log.warn({ err, userId, chatId, fishId }, "Catch widget failed; falling back to text card");
+      }
     }
-    const curseText = await applyCurse(curse, repo, cfg, userId, chatId, cooldown.startedAt, cooldownDelaySeconds);
-    log.info({ userId, chatId, curse: curse.kind }, "Curse applied");
-    await ctx.reply(`${catchCard(fish, activeEvent === null ? null : activeEvent.event)}\n\n${curseText}`);
+    const card = catchCard(fish, event);
+    await ctx.reply(curseText === null ? card : `${card}\n\n${curseText}`);
   });
 
   bot.command("cdr", async (ctx) => {
@@ -473,4 +485,6 @@ export function registerGroupCommands(
       statsMsg(userId, ctx.from.first_name, totalPrice, fisher.balance, count, rarityCounts, completedCollectionIds.length, COLLECTIONS.length),
     );
   });
+
+  registerCatchWidgetQueries(bot, repo);
 }

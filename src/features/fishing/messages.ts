@@ -27,6 +27,27 @@ export function catchCard(fish: CaughtFish, activeEvent: TimeEvent | null = null
   );
 }
 
+/** Caption for the interactive catch widget and for clients without widget support. */
+export function catchWidgetCaption(
+  fish: CaughtFish,
+  activeEvent: TimeEvent | null = null,
+  extraText: string | null = null,
+): string {
+  const modifierLine =
+    fish.modifier === null ? "" : `\n<b>Модификатор:</b> ${escapeHtml(fish.modifier.name)} (${escapeHtml(fish.modifier.rarity)})`;
+  const eventLine =
+    activeEvent === null ? "" : `\n${activeEvent.emoji} <b>${escapeHtml(activeEvent.name)}</b>: ${escapeHtml(activeEvent.effect)}`;
+  const extraLine = extraText === null || extraText === "" ? "" : `\n\n${extraText}`;
+  return (
+    `${escapeHtml(fish.catcherFirstName)}, улов!\n` +
+    `<b>${escapeHtml(fish.name)}</b> — ${escapeHtml(fish.rarity)}${modifierLine}\n` +
+    `${round2(fish.weightG / 1000)} кг · ${fish.sizeCm} см · ${formatRubles(fish.price)}\n` +
+    `Нажмите «Продать» в сообщении или оставьте рыбу на потом — кнопка продажи останется.` +
+    eventLine +
+    extraLine
+  );
+}
+
 export const FISHING_ENDED = "Похоже в озере закончилась рыба...";
 
 export function nothingCaught(firstName: string): string {

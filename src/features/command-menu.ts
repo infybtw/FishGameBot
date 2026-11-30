@@ -38,8 +38,16 @@ const OWNER_GROUP_COMMANDS: BotCommand[] = [
   { command: "apanel", description: "Настройки бота" },
 ];
 
+/** Commands available to every player in the private chat with the bot. */
+const PUBLIC_PRIVATE_COMMANDS: BotCommand[] = [
+  { command: "fish", description: "Поймать рыбу интерактивным виджетом" },
+  INFO_COMMAND,
+  CHANGELOG_COMMAND,
+];
+
 /** Owner-only catalog maintenance commands, usable anywhere. */
 const OWNER_PRIVATE_COMMANDS: BotCommand[] = [
+  { command: "fish", description: "Поймать рыбу интерактивным виджетом" },
   { command: "add_new_fish", description: "Добавить рыбу в каталог" },
   { command: "remove_fish", description: "Удалить рыбу из каталога" },
   { command: "import_fish", description: "Импорт каталога из JSON" },
@@ -58,11 +66,11 @@ const OWNER_PRIVATE_COMMANDS: BotCommand[] = [
  * Publishes command descriptions to Telegram so clients show the "/" menu.
  * Scope layout mirrors runtime permission checks: everyone in groups sees
  * public commands, the owner additionally sees admin commands per known
- * group chat, and the owner's private chat lists catalog maintenance.
+ * group chat, and private chats list widget fishing plus maintenance.
  */
 export async function syncCommandMenu(api: Api, adminUserId: number, groupChatIds: readonly number[]): Promise<void> {
   await api.setMyCommands(PUBLIC_GROUP_COMMANDS, { scope: { type: "all_group_chats" } });
-  await api.setMyCommands([INFO_COMMAND, CHANGELOG_COMMAND], { scope: { type: "all_private_chats" } });
+  await api.setMyCommands(PUBLIC_PRIVATE_COMMANDS, { scope: { type: "all_private_chats" } });
   await api.setMyCommands(OWNER_PRIVATE_COMMANDS, { scope: { type: "chat", chat_id: adminUserId } });
 
   let ownerMenus = 0;

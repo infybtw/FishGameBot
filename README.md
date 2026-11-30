@@ -1,12 +1,13 @@
 # FishCatcher Bot
 
-A Telegram group-chat fishing game built with [Bun](https://bun.sh/), [grammY](https://grammy.dev/), and PostgreSQL. Players catch fish, build a balance, view personal statistics, and compete on a per-chat leaderboard.
+A Telegram fishing game built with [Bun](https://bun.sh/), [grammY](https://grammy.dev/), and PostgreSQL. Players catch fish, build a balance, view personal statistics, and compete on a per-chat leaderboard.
 
 The bot creates its PostgreSQL schema on startup and seeds a default fish catalog when the catalog is empty.
 
 ## Features
 
 - Group fishing with a configurable success chance and per-user, per-chat cooldown
+- Interactive catch widgets in the private chat with the bot: an animated cast/bite scene and one-tap Sell/Keep buttons (Telegram currently supports HTML widgets in private chats only)
 - Scheduled global events (dawn bite, golden hour, calm, night trophy, weekend moon pool) that tweak `/fish` odds, cooldowns, and prices in one configured time zone
 - Per-chat balances, catch history, player statistics, and leaderboard
 - Default catalog with multiple rarity tiers
@@ -67,7 +68,7 @@ docker compose logs -f bot
 2. Send `/info` to confirm that it is online.
 3. Send `/fish` to make the first catch attempt.
 
-Fishing commands intentionally work only in groups and supergroups.
+Fishing commands work in groups and supergroups, and in the private chat with the bot. Group catches keep the text card; private catches use an interactive HTML widget with Sell/Keep buttons because Telegram currently supports widgets only in private chats.
 
 ### 5. Stop or reset the stack
 

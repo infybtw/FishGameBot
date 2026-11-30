@@ -104,6 +104,7 @@ function createFakeRepo(): FakeRepo {
   let stoppedEvent: { eventId: string; startedAt: number } | null = null;
   const disabledEventIds = new Set<string>();
   let fishingEndDate: string | null = null;
+  let nextCatchId = 1;
   const key = (userId: number, chatId: number) => `${userId}:${chatId}`;
   const unexpected = (name: string): never => {
     throw new Error(`Unexpected repo call in test: ${name}`);
@@ -143,6 +144,7 @@ function createFakeRepo(): FakeRepo {
     async recordCatch(catch_) {
       calls.push("recordCatch");
       catches.push(catch_);
+      return nextCatchId++;
     },
     async deleteLastCatch(userId, chatId) {
       calls.push("deleteLastCatch");
@@ -413,6 +415,7 @@ function createTestBot(cfg: Config = CFG, repo: FakeRepo = createFakeRepo()): {
   bot: Bot<BotContext>;
   sentTexts: string[];
   sentPhotos: InputFile[];
+  sentWidgets: Array<Record<string, unknown>>;
   repo: FakeRepo;
 } {
   const bot = new Bot<BotContext>(CFG.botToken, {
@@ -434,28 +437,32 @@ function createTestBot(cfg: Config = CFG, repo: FakeRepo = createFakeRepo()): {
   });
   const sentTexts: string[] = [];
   const sentPhotos: InputFile[] = [];
+  const sentWidgets: Array<Record<string, unknown>> = [];
   bot.api.config.use(async (_prev, method, payload) => {
-    const message = payload as { chat_id: number | string; text?: string; photo?: InputFile };
-    if (method === "sendPhoto") {
+    const apiMethod = method as string;
+    const message = payload as { chat_id: number | string; text?: string; photo?: InputFile; html?: string; caption?: string };
+    if (apiMethod === "sendPhoto") {
       if (!(message.photo instanceof InputFile)) throw new Error("Expected a photo file");
       sentPhotos.push(message.photo);
-    } else if (method === "sendMessage") {
+    } else if (apiMethod === "sendWidget") {
+      sentWidgets.push(payload as Record<string, unknown>);
+    } else if (apiMethod === "sendMessage") {
       sentTexts.push(message.text ?? "");
     } else {
-      throw new Error(`Unexpected API method: ${method}`);
+      throw new Error(`Unexpected API method: ${apiMethod}`);
     }
     return {
       ok: true,
       result: {
-        message_id: sentTexts.length + sentPhotos.length,
+        message_id: sentTexts.length + sentPhotos.length + sentWidgets.length,
         date: 0,
-        chat: { id: Number(message.chat_id), type: "group", title: "Тест" },
-        ...(method === "sendPhoto" ? {} : { text: message.text }),
+        chat: { id: Number(message.chat_id), type: apiMethod === "sendWidget" ? "private" : "group", title: "Тест" },
+        ...(apiMethod === "sendPhoto" ? {} : apiMethod === "sendWidget" ? { caption: message.caption } : { text: message.text }),
       },
     } as never;
   });
   registerGroupCommands(bot, cfg, repo, async () => new Uint8Array([137, 80, 78, 71]));
-  return { bot, sentTexts, sentPhotos, repo };
+  return { bot, sentTexts, sentPhotos, sentWidgets, repo };
 }
 
 function mockRandom(values: readonly number[]): void {
@@ -861,6 +868,27 @@ test("/fish keeps a granted bonus across a blocked attempt and consumes it on th
   expect(sentTexts.at(-1)).toContain("<b>Имя:</b> Окунь");
 
   nowSpy.mockRestore();
+});
+
+test("/fish in a private chat sends an interactive catch widget with owner state", async () => {
+  setCatalog(FULL_CATALOG);
+  const { bot, sentTexts, sentWidgets, repo } = createTestBot();
+  mockRandom([0, 0, ...SIZE_RANDOMS, 0.5, 0.5, 0.5, 0.5]);
+
+  await bot.handleUpdate(commandUpdate({ updateId: 26, text: "/fish", chat: PRIVATE_CHAT, from: PLAYER }));
+
+  expect(sentTexts).toEqual([]);
+  expect(sentWidgets).toHaveLength(1);
+  const widget = sentWidgets[0]!;
+  expect(widget.chat_id).toBe(7);
+  expect(widget.allow_queries).toBe(true);
+  expect(JSON.parse(String(widget.chat_data))).toEqual({ o: 9, s: "new" });
+  expect(String(widget.html)).toContain("Продать");
+  expect(String(widget.html)).toContain("Оставить");
+  expect(String(widget.html)).toContain("Окунь");
+  expect(String(widget.caption)).toContain("Окунь");
+  expect(repo.catches).toHaveLength(1);
+  expect(repo.catches[0]!.chatId).toBe(7);
 });
 
 test("/fish defers a granted bonus while the catalog lacks rarity 2-6 templates", async () => {
